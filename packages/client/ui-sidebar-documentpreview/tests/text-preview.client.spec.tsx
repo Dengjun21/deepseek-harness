@@ -22,7 +22,7 @@ import { CodeBody } from '../src/client/code/CodeBody.tsx'
 import type { DocumentPreviewDefinition } from '../src/client/document/registry.ts'
 import { TextBody } from '../src/client/text/TextBody.tsx'
 import { PLAIN_BODY_ID } from '../src/client/text/index.ts'
-import { documentSlots, ABSOLUTE_PATH, ADDRESS, PATH, SESSION, TAB_ID, failure, harness, page, settle } from './fixtures.client.ts'
+import { documentSlots, ABSOLUTE_PATH, ADDRESS, FILE, PATH, SESSION, TAB_ID, failure, harness, page, settle } from './fixtures.client.ts'
 
 const LINE_HEIGHT = 20
 
@@ -135,6 +135,20 @@ function click(container: HTMLElement, selector: string): void {
   const button = container.querySelector<HTMLButtonElement>(selector)
   if (button === null) throw new Error(`expected ${selector}`)
   fireEvent.click(button)
+}
+
+/** Install a clipboard spy for one spec and restore the host shape afterwards. */
+function clipboardSpy() {
+  const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  const writeText = vi.fn<(text: string) => Promise<void>>(() => Promise.resolve())
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  return {
+    writeText,
+    restore(): void {
+      if (original === undefined) Reflect.deleteProperty(navigator, 'clipboard')
+      else Object.defineProperty(navigator, 'clipboard', original)
+    },
+  }
 }
 
 describe('TextPreview — pages', () => {
@@ -711,6 +725,62 @@ describe('TextPreview — header controls', () => {
     expect(h.instance.getSnapshot().byTab[TAB_ID]?.wrap).toBe(false)
     expect(wrap.getAttribute('aria-pressed')).toBe('false')
     expect(body(view.container).hasAttribute('data-textpreview-wrap')).toBe(false)
+  })
+
+  it('copies the loaded file text from the header', async () => {
+    const clipboard = clipboardSpy()
+    try {
+      const h = harness({ 1: page(1, ['one', 'two'], true) })
+      const view = render(<TextPreview {...h.props()} />)
+      await settle()
+      click(view.container, '[data-textpreview-tool="copy"]')
+      await waitFor(() => { expect(clipboard.writeText).toHaveBeenCalledWith('one\ntwo') })
+      expect(view.getByRole('button', { name: 'copied' })).toBeTruthy()
+      expect(h.bytes).not.toHaveBeenCalled()
+    } finally {
+      clipboard.restore()
+    }
+  })
+
+  it('reads the complete file before copying when only a prefix is loaded', async () => {
+    const clipboard = clipboardSpy()
+    try {
+      const h = harness({ 1: page(1, ['one'], false) })
+      h.bytes.mockResolvedValue({ ok: true, value: {
+        absolutePath: ABSOLUTE_PATH, version: 'v1', offset: 0,
+        data: new TextEncoder().encode('one\ntwo\n'), bytes: 8, eof: true,
+      } })
+      const view = render(<TextPreview {...h.props()} />)
+      await settle()
+      click(view.container, '[data-textpreview-tool="copy"]')
+      await waitFor(() => { expect(clipboard.writeText).toHaveBeenCalledWith('one\ntwo\n') })
+      expect(h.bytes).toHaveBeenCalledWith(FILE, h.controller.signal)
+    } finally {
+      clipboard.restore()
+    }
+  })
+
+  it('leaves the copy control unconfirmed when the complete read fails', async () => {
+    const clipboard = clipboardSpy()
+    try {
+      const h = harness({ 1: page(1, ['one'], false) })
+      h.bytes.mockResolvedValue({ ok: false, error: new RemoteError('workspace-file/not-found', 'gone', { path: PATH }) })
+      const view = render(<TextPreview {...h.props()} />)
+      await settle()
+      click(view.container, '[data-textpreview-tool="copy"]')
+      await settle()
+      expect(clipboard.writeText).not.toHaveBeenCalled()
+      expect(view.getByRole('button', { name: 'copyContent' })).toBeTruthy()
+    } finally {
+      clipboard.restore()
+    }
+  })
+
+  it('offers no copy control for an empty file', async () => {
+    const h = harness({ 1: page(1, [], true) })
+    const view = render(<TextPreview {...h.props()} />)
+    await settle()
+    expect(view.container.querySelector('[data-textpreview-tool="copy"]')).toBeNull()
   })
 
   it('reloads only this tab from the header without a change announced', async () => {

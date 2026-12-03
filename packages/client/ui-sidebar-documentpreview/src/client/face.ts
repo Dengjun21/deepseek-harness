@@ -19,6 +19,7 @@
 import type { BoundActions } from '@deepseek-ai/dsh-client-store'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 import type { ReadDocumentBytes, ReadWorkspaceFilePage, SessionFile } from './rpc.ts'
 import type { TextStore } from './store.ts'
 import type { DocumentLoadMode } from './document/registry.ts'
@@ -43,6 +44,15 @@ export interface TextInjected {
    * @param observedVersion - metadata version observed at read start.
    */
   readonly loadPage: (tabId: TabId, file: SessionFile, offset: number, signal: AbortSignal, observedVersion?: string) => void
+  /**
+   * Read the complete file as UTF-8 text for the clipboard. The preview's pages
+   * may hold only a prefix, so this uses the complete-byte read rather than the
+   * paged one.
+   * @param file - the session and workspace path the tab's address names.
+   * @param signal - the tab record's lifetime.
+   * @returns the complete text, or the failure the Host declares.
+   */
+  readonly readAllText: (file: SessionFile, signal: AbortSignal) => Promise<RemoteResult<string>>
   /**
    * Drop every page and read the first one again, for a file the Host reports
    * changed. The view is kept, so the reader stays where they were; a page read
@@ -203,6 +213,11 @@ export function textFace(
       if (mode === 'text-pages') loadPage(tabId, file, 1, signal, observedVersion)
       else loadAll(tabId, file, signal, observedVersion)
     }
+    const readAllText = async (file: SessionFile, signal: AbortSignal): Promise<RemoteResult<string>> => {
+      const result = await readAll(file, signal)
+      if (!result.ok) return result
+      return { ok: true, value: new TextDecoder().decode(result.value.data) }
+    }
     return {
       addResource: (tabId, address, signal) => {
         if (!signal.aborted) readsOf(tabId, signal).group.add(address)
@@ -210,7 +225,7 @@ export function textFace(
       setResources: (tabId, addresses, signal) => {
         if (!signal.aborted) readsOf(tabId, signal).group.set(addresses)
       },
-      loadPage, reloadPages: restart, loadAll,
+      loadPage, readAllText, reloadPages: restart, loadAll,
       prepareRenderer: (tabId, signal, rendererId, observedVersion, reload = false) => {
         if (signal.aborted) return
         modeOf(tabId, signal, 'renderer', rendererId)
