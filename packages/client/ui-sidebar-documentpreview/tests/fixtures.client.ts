@@ -168,6 +168,7 @@ export function harness(script: Record<number, RemoteResult<WorkspaceFileText>> 
     useStore: hookOf(instance),
     actions: instance.actions,
     loadPage: face.loadPage,
+    readAllText: face.readAllText,
     reloadPages: face.reloadPages,
     prepareRenderer: face.prepareRenderer, loadAll: face.loadAll,
     reloadAll: face.reloadAll,

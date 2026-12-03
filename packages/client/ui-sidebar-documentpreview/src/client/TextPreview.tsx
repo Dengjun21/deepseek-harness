@@ -27,9 +27,11 @@ import {
 import { pathPartsOf } from '@deepseek-ai/dsh-util-workspace-path'
 import type { TextInjected } from './face.ts'
 import { emptyFailureRecourse, failureLine } from './failure-line.ts'
+import { CopyTool } from './CopyTool.tsx'
 import { LoadingIndicator } from './LoadingIndicator.tsx'
 import { PreviewFrame } from './PreviewFrame.tsx'
 import { hostFileOf } from './rpc.ts'
+import type { SessionFile } from './rpc.ts'
 import type { TextStore } from './store.ts'
 import type { DocumentContent } from './document/contract.ts'
 import { binaryDocumentPath, matchingDocumentPreviews } from './document/registry.ts'
@@ -59,13 +61,38 @@ export type TextPreviewProps =
   & InjectFace<TextPreviewInjected>
   & PropsLocale<'sidebarDocumentPreview'>
 
+/** The text arm of {@link DocumentContent}. */
+type TextContent = Extract<DocumentContent, { kind: 'text' }>
+
+/**
+ * Build the clipboard text producer for a text preview. A complete loaded text
+ * is copied as displayed; a prefix reads the complete file first.
+ * @param content - the loaded text content.
+ * @param readAll - complete-file read used when only a prefix is loaded.
+ * @param file - the session and workspace path the tab's address names.
+ * @param signal - the tab record's lifetime.
+ * @returns the loaded text, or the complete file read.
+ */
+function textReader(
+  content: TextContent,
+  readAll: TextInjected['readAllText'],
+  file: SessionFile,
+  signal: AbortSignal,
+): () => Promise<string | undefined> {
+  return async () => {
+    if (content.eof) return content.text
+    const result = await readAll(file, signal)
+    return result.ok ? result.value : undefined
+  }
+}
+
 /**
  * The text type's body, registered under `sidebar.right.pane.tab` as `text`.
  * @param props - composed slot props.
  * @returns the content read so far with its controls, or a progress line.
  */
 export function TextPreview({
-  useTabInfo, useResource, useStore, actions, loadPage, reloadPages,
+  useTabInfo, useResource, useStore, actions, loadPage, readAllText, reloadPages,
   loadAll, reloadAll, prepareRenderer, useDocumentPreviews, renderSlot, renderFactorySlot, t,
   addResource, setResources, useContextMenu, sessionId,
 }: TextPreviewProps): ReactNode {
@@ -336,6 +363,13 @@ export function TextPreview({
                 {state.wrap ? <IconNowrapFillRegular /> : <IconWrapFillRegular />}
               </button>
             </Tooltip>
+          )}
+          {content?.kind === 'text' && (!content.eof || content.text !== '') && (
+            <CopyTool
+              label={t('copyContent')}
+              copiedLabel={t('copied')}
+              read={textReader(content, readAllText, file, signal)}
+            />
           )}
           {content !== undefined && renderSlot('sidebar.right.tab.document.action', { content }, { entryKey: selected.id, hookContext: useTabInfo })}
           <span hidden>
