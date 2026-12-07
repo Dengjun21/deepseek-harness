@@ -52,6 +52,7 @@ kind: "package-reference"
 | `apiVersion` | `2023-06-01` | `anthropic-version` 标头值 |
 | `maxTokens` | `4096` | Messages 请求生成 token 的正整数上限 |
 | `maxUses` | `5` | 每次请求使用 `web_search` 服务器工具的正整数上限 |
+| `system` | 省略 | 作为单个 Anthropic `system` 文本块发送的可选文本。当 Anthropic 兼容网关要求 `system` 中携带客户端标识时设置（例如 DashScope 的 `x-anthropic-billing-header: cc_entrypoint=cli;`）；省略时请求不包含 `system` |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-web-search-deepseek) 列出所有接受的字段。每次搜索从即时 Config 引用捕获选项。
 

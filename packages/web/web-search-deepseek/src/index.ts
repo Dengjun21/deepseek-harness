@@ -66,6 +66,18 @@ export interface Config {
   maxTokens: Volatile<number>
   /** Maximum `web_search` server-tool uses per request. Defaults to 5. */
   maxUses: Volatile<number>
+  /**
+   * Optional system text sent as one Anthropic text block. An Anthropic-compatible
+   * gateway that requires a client identifier in `system` (DashScope) sets this;
+   * when absent the search request omits `system` entirely.
+   */
+  system: Volatile<string | undefined>
+  /** Endpoint the Web settings page's "configured gateway" preset restores. */
+  gatewayBaseURL: Volatile<string | undefined>
+  /** Credential reference paired with {@link gatewayBaseURL}. */
+  gatewayApiKeyEnv: Volatile<string | undefined>
+  /** Client identifier paired with {@link gatewayBaseURL}. */
+  gatewaySystem: Volatile<string | undefined>
 }
 
 export const Config = z.object({
@@ -79,6 +91,10 @@ export const Config = z.object({
   apiVersion: z.string().default(DEEPSEEK_DEFAULT_API_VERSION).volatile(),
   maxTokens: z.number().step(1).min(1).default(DEEPSEEK_DEFAULT_MAX_TOKENS).volatile(),
   maxUses: z.number().step(1).min(1).default(DEEPSEEK_DEFAULT_MAX_USES).volatile(),
+  system: z.string().volatile(),
+  gatewayBaseURL: z.string().volatile(),
+  gatewayApiKeyEnv: z.string().volatile(),
+  gatewaySystem: z.string().volatile(),
 })
 
 /**
@@ -130,6 +146,7 @@ function resolveOptions(
     apiVersion: config.apiVersion,
     maxTokens: config.maxTokens,
     maxUses: config.maxUses,
+    ...config.system === undefined ? {} : { system: config.system },
     recordRequest: (request) => {
       ctx.get('agents')?.currentInitiator()?.session.append(
         'web/deepseek-search-llm-request',
@@ -173,6 +190,10 @@ export function apply(ctx: Context, config: Config): void {
   const options = () => resolveOptions(ctx, {
     apiKey: config.apiKey.get(), apiKeyEnv: config.apiKeyEnv.get(), baseURL: config.baseURL.get(), model: config.model.get(),
     apiVersion: config.apiVersion.get(), maxTokens: config.maxTokens.get(), maxUses: config.maxUses.get(),
+    system: config.system.get(),
+    gatewayBaseURL: config.gatewayBaseURL.get(),
+    gatewayApiKeyEnv: config.gatewayApiKeyEnv.get(),
+    gatewaySystem: config.gatewaySystem.get(),
   })
   const provider = new DeepSeekSearchProvider(options)
   ctx.web.registerSearchProvider({

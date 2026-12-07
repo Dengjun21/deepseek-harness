@@ -4974,6 +4974,18 @@ export interface Config {
   maxTokens: Volatile<number>
   /** Maximum `web_search` server-tool uses per request. Defaults to 5. */
   maxUses: Volatile<number>
+  /**
+   * Optional system text sent as one Anthropic text block. An Anthropic-compatible
+   * gateway that requires a client identifier in `system` (DashScope) sets this;
+   * when absent the search request omits `system` entirely.
+   */
+  system: Volatile<string | undefined>
+  /** Endpoint the Web settings page's "configured gateway" preset restores. */
+  gatewayBaseURL: Volatile<string | undefined>
+  /** Credential reference paired with {@link gatewayBaseURL}. */
+  gatewayApiKeyEnv: Volatile<string | undefined>
+  /** Client identifier paired with {@link gatewayBaseURL}. */
+  gatewaySystem: Volatile<string | undefined>
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-web-search-deepseek -->

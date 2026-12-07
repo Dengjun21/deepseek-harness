@@ -95,6 +95,31 @@ export interface WebLegacySettings {
   baseURL?: string
   /** Maximum Messages server-tool uses. */
   maxUses?: number
+  /** Optional Anthropic system text; blank inherits the provider default. */
+  system?: string
+  /** Endpoint the configured-gateway preset restores. */
+  gatewayBaseURL?: string
+  /** Credential reference the configured-gateway preset restores. */
+  gatewayApiKeyEnv?: string
+  /** Client identifier the configured-gateway preset restores. */
+  gatewaySystem?: string
+}
+
+/** Original DeepSeek Messages endpoint; the provider's own default. */
+const DEEPSEEK_SEARCH_URL = 'https://api.deepseek.com/anthropic/v1'
+/** Original DeepSeek credential reference. */
+const DEEPSEEK_KEY_REF = 'DEEPSEEK_API_KEY'
+
+/** One endpoint preset the page can stage in a single action. */
+export interface WebSearchPreset {
+  /** Stable identifier and button label. */
+  id: string
+  /** Messages endpoint to stage; an empty string clears the override. */
+  baseURL: string
+  /** Credential reference to stage; an empty string clears the override. */
+  apiKeyEnv: string
+  /** Anthropic system text to stage; an empty string clears the override. */
+  system: string
 }
 
 /** Credential a DeepSeek Search or Fetch API capability sends, as `web-deepseek-api` names it. */
@@ -249,10 +274,55 @@ interface CredentialState {
   writable: boolean
 }
 
-/** What `credentials/describe` answers, by reference. */
-type CredentialViews = Readonly<Record<string, { configured: boolean; writable: boolean } | undefined>>
+/** What the web-search page renders. */
+export interface WebSearchCardState extends SettingsFormShell {
+  /** Whether the Host serves both the selection and the Search / Fetch API section. */
+  apiSwitchAvailable: boolean
+  /** Invalid edits or failed saves that switching APIs must keep visible. */
+  apiSwitchBlocked: boolean
+  /** Staged switch position: true selects the Search and Fetch APIs. */
+  useSearchApi: boolean
+  /** Endpoint presets available for one-click staging on the Messages path. */
+  presets: readonly WebSearchPreset[]
+  /** Which preset the staged Messages fields match, if any. */
+  activePreset: string | undefined
+  /** Endpoint of the selected API. */
+  baseURL: SettingsFieldState
+  /** Maximum Messages server-tool uses. */
+  maxUses: SettingsFieldState
+  /** Search API results per search. */
+  count: SettingsFieldState
+  /** The staged credential, which starts blank on every load. */
+  apiKey: SettingsFieldState
+  /** Whether the Host reports a credential configured for the referenced key. */
+  apiKeyConfigured: boolean
+  /** Whether the credentials domain accepts a write for it; false disables the control. */
+  apiKeyWritable: boolean
+}
 
-/** Bridges the settings scopes, the provider lists, and the credentials domain onto the page. */
+/** The registration-side face the web-search page's slot entry injects. */
+export interface WebSearchCardFace extends SettingsFormActions {
+  hooks: {
+    /** Page snapshot bound by the renderer as useWebSearchCard. */
+    webSearchCard: SnapshotStore<WebSearchCardState>
+  }
+  /** Stage the API switch: true selects the Search and Fetch APIs, false Messages search with local fetch. */
+  setSearchApi: (enabled: boolean) => void
+  /** Stage one endpoint preset across the Messages fields. */
+  usePreset: (id: string) => void
+}
+
+/** Settings scopes for the namespaces the page edits. */
+export interface WebSearchCardScopes {
+  /** The web service's provider selection. */
+  web: SettingsFormScope<WebProviderSelection>
+  /** Messages search settings. */
+  messages: SettingsFormScope<WebSearchSettings>
+  /** Search and Fetch API settings. */
+  api: SettingsFormScope<WebApiSettings>
+}
+
+/** Bridges the three settings scopes and the credentials domain onto the page. */
 export class WebSearchCardController {
   private readonly selection: SettingsFormModel<WebProviderSelection>
   private readonly api: SettingsFormModel<WebApiSettings>
@@ -289,6 +359,11 @@ export class WebSearchCardController {
     this.selection = new SettingsFormModel(scopes.web, [
       settingsTextField('searchProvider'), settingsTextField('fetchProvider'),
     ], [{ field: API_KEY_FIELD, write: text => this.writeKey(text) }])
+    this.messages = new SettingsFormModel(scopes.messages, [
+      settingsTextField('baseURL'), settingsNumberField('maxUses'),
+      settingsTextField('apiKeyEnv'), settingsTextField('system'),
+      settingsTextField('gatewayBaseURL'), settingsTextField('gatewayApiKeyEnv'), settingsTextField('gatewaySystem'),
+    ])
     this.api = new SettingsFormModel(scopes.api, [
       {
         ...settingsNumberField('count'),
@@ -446,20 +521,13 @@ export class WebSearchCardController {
     const base = this.scopes.web.getSnapshot().base as WebProviderSelection | undefined
     return {
       ...shell,
-      selectionBlocked: shell.invalid || shell.failed,
-      providersFailed: this.providersFailed,
-      search: {
-        selected: searchSelected,
-        options: this.options('search', searchSelected),
-        kind: this.searchKind(),
-        auto: base?.searchProvider === undefined,
-      },
-      fetch: {
-        selected: fetchSelected,
-        options: this.options('fetch', fetchSelected),
-        kind: this.fetchKind(),
-        auto: base?.fetchProvider === undefined,
-      },
+      apiSwitchAvailable: this.switchAvailable(),
+      apiSwitchBlocked: shell.invalid || shell.failed,
+      useSearchApi: searchApi,
+      presets: this.presets(),
+      activePreset: this.activePreset(),
+      baseURL: (searchApi ? this.api : this.messages).field('baseURL'),
+      maxUses: this.messages.field('maxUses'),
       count: this.api.field('count'),
       searchBilling: this.searchKind() === 'deepseek' ? this.billing('search') : undefined,
       fetchBilling: this.fetchKind() === 'deepseek' ? this.billing('fetch') : undefined,
@@ -569,28 +637,65 @@ export class WebSearchCardController {
   }
 
   /**
-   * Build the face the page's slot registration injects.
+   * Endpoint presets the Messages page offers. The official preset clears the
+   * deployment's overrides so the provider's DeepSeek defaults apply; the
+   * gateway preset clears staged drafts back to the composed profile values.
+   * @returns the two presets in display order.
+   */
+  private presets(): readonly WebSearchPreset[] {
+    const value = this.scopes.messages.getSnapshot().value
+    const gateway = {
+      baseURL: value?.gatewayBaseURL ?? '',
+      apiKeyEnv: value?.gatewayApiKeyEnv ?? '',
+      system: value?.gatewaySystem ?? '',
+    }
+    return [
+      { id: 'deepseek', baseURL: DEEPSEEK_SEARCH_URL, apiKeyEnv: DEEPSEEK_KEY_REF, system: '' },
+      { id: 'gateway', ...gateway },
+    ]
+  }
+
+  /** Which preset the staged Messages fields match, if any. */
+  private activePreset(): string | undefined {
+    const visible = this.presets().filter(preset => preset.baseURL.length > 0 || preset.system.length > 0)
+    const fields = ['baseURL', 'apiKeyEnv', 'system'] as const
+    return visible.find((preset) => {
+      const staged = fields.flatMap((field) => {
+        const text = this.messages.field(field).text
+        return preset[field].length === 0 && text.length === 0 ? [] : [text === preset[field]]
+      })
+      return staged.length === fields.length && staged.every(Boolean)
+    })?.id
+  }
+
+  /**
+   * Stage every Messages field of one preset so one save changes endpoint, key
+   * reference, and client identifier together. Only the Messages path has
+   * these fields; the Search and Fetch API path keeps its own controls.
+   * @param id - preset identifier from {@link presets}.
+   */
+  private usePreset(id: string): void {
+    if (this.searchApi()) return
+    const preset = this.presets().find(item => item.id === id)
+    if (preset === undefined) return
+    const actions = this.messages.actions()
+    for (const field of ['baseURL', 'apiKeyEnv', 'system'] as const) {
+      actions.edit(field, preset[field])
+    }
+  }
+
+  /**
+   * Build the face the page's slot registration injects. `baseURL` edits the
+   * selected API's endpoint; `maxUses` and `count` edit their own sections.
    * @returns the page's snapshot and its form actions.
    */
   inject(): WebSearchCardFace {
     return {
       hooks: { webSearchCard: this.store },
-      edit: (field, text) => {
-        if (field === 'legacyApiKey') { this.editKey(text); return }
-        if (field === 'messagesBaseURL' || field === 'maxUses') {
-          this.legacy.actions().edit(field === 'messagesBaseURL' ? 'baseURL' : field, text)
-          return
-        }
-        this.api.actions().edit(field, text)
-      },
-      resetField: (field) => {
-        const form = field === 'messagesBaseURL' || field === 'maxUses' ? this.legacy : this.api
-        form.actions().resetField(field === 'messagesBaseURL' ? 'baseURL' : field)
-      },
-      selectProvider: (field, id) => { this.select(field, id) },
-      selectBilling: (capability, billing) => { this.selectBilling(capability, billing) },
-      retryProviders: () => { this.refreshProviders() },
-      resolveText: text => this.ctx.locale.resolveText(text),
+      edit: (field, text) => { formOf(field).actions().edit(field, text) },
+      resetField: (field) => { formOf(field).actions().resetField(field) },
+      setSearchApi: (enabled) => { this.select(enabled) },
+      usePreset: (id) => { this.usePreset(id) },
       save: () => { void this.save() },
       discard: () => {
         for (const form of [this.selection, this.api, this.legacy]) form.actions().discard()

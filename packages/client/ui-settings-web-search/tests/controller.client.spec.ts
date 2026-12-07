@@ -1031,6 +1031,56 @@ describe('WebSearchCardController provider selection', () => {
     b.controller.dispose()
   })
 
+  it('stages endpoint, key reference, and system together for the gateway preset', async () => {
+    const b = bench({ accept: true })
+    b.web.publish({ status: 'ready', writable: true, value: SHIPPED_SELECTION, base: SHIPPED_SELECTION, user: {} })
+    b.messages.publish({
+      status: 'ready', writable: true,
+      value: {
+        maxUses: 5,
+        gatewayBaseURL: 'https://gateway.test/anthropic/v1', gatewayApiKeyEnv: 'GATEWAY_KEY', gatewaySystem: 'client-id',
+      },
+      base: {},
+      user: {},
+    })
+    b.api.publish({ status: 'ready', writable: true, value: { count: 10 }, base: { count: 10 }, user: {} })
+    expect(b.state().presets.map(preset => preset.id)).toEqual(['deepseek', 'gateway'])
+    b.face.usePreset('gateway')
+    expect(b.state().baseURL.text).toBe('https://gateway.test/anthropic/v1')
+    expect(b.state().activePreset).toBe('gateway')
+    b.face.save()
+    await vi.waitFor(() => { expect(b.messages.mutate).toHaveBeenCalledOnce() })
+    expect(b.messages.mutate).toHaveBeenCalledWith([
+      { op: 'set', path: ['baseURL'], value: 'https://gateway.test/anthropic/v1' },
+      { op: 'set', path: ['apiKeyEnv'], value: 'GATEWAY_KEY' },
+      { op: 'set', path: ['system'], value: 'client-id' },
+    ], undefined)
+    b.controller.dispose()
+  })
+
+  it('restores the original DeepSeek search when the official preset is saved', async () => {
+    const b = bench({ accept: true })
+    b.web.publish({ status: 'ready', writable: true, value: SHIPPED_SELECTION, base: SHIPPED_SELECTION, user: {} })
+    b.messages.publish({
+      status: 'ready', writable: true,
+      value: { baseURL: 'https://gateway.test/anthropic/v1', apiKeyEnv: 'GATEWAY_KEY', system: 'client-id', maxUses: 5 },
+      base: { baseURL: 'https://gateway.test/anthropic/v1', apiKeyEnv: 'GATEWAY_KEY', system: 'client-id' },
+      user: { baseURL: 'https://gateway.test/anthropic/v1', apiKeyEnv: 'GATEWAY_KEY', system: 'client-id' },
+    })
+    b.api.publish({ status: 'ready', writable: true, value: { count: 10 }, base: { count: 10 }, user: {} })
+    b.face.usePreset('deepseek')
+    expect(b.state().baseURL.text).toBe('https://api.deepseek.com/anthropic/v1')
+    b.face.save()
+    await vi.waitFor(() => { expect(b.messages.mutate).toHaveBeenCalledOnce() })
+    const ops = b.messages.mutate.mock.calls[0]![0]
+    expect(ops).toEqual(expect.arrayContaining([
+      { op: 'set', path: ['baseURL'], value: 'https://api.deepseek.com/anthropic/v1' },
+      { op: 'set', path: ['apiKeyEnv'], value: 'DEEPSEEK_API_KEY' },
+      { op: 'unset', path: ['system'] },
+    ]))
+    b.controller.dispose()
+  })
+
   it('releases every subscription on dispose', () => {
     const b = bench()
     serve(b)

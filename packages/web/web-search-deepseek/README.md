@@ -52,6 +52,7 @@ Load the web service and the provider; the key resolves from `ctx.credentials` w
 | `apiVersion` | `2023-06-01` | `anthropic-version` header value |
 | `maxTokens` | `4096` | Positive-integer upper bound on generated tokens for the Messages request |
 | `maxUses` | `5` | Positive-integer maximum `web_search` server-tool uses per request |
+| `system` | omitted | Optional text sent as one Anthropic `system` text block. Set it for an Anthropic-compatible gateway that requires a client identifier in `system` (for example DashScope's `x-anthropic-billing-header: cc_entrypoint=cli;`); when absent the request omits `system` |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-web-search-deepseek) lists every accepted field. Each search captures options from the live Config references.
 

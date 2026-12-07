@@ -73,6 +73,8 @@ export interface DeepSeekSearchLlmRequest {
       readonly name: 'web_search'
       readonly max_uses: number
     }]
+    /** System text sent as one Anthropic text block; absent when no system is configured. */
+    readonly system?: readonly [{ readonly type: 'text'; readonly text: string }]
     /**
      * Thinking mode for the auxiliary turn. The provider always sends
      * `disabled`: it discards the generated text, so reasoning tokens have no
@@ -116,6 +118,11 @@ export interface DeepSeekSearchProviderOptions {
   maxTokens: number
   /** Maximum `web_search` server-tool uses per request. */
   maxUses: number
+  /**
+   * Optional system text sent as one Anthropic text block. Gateways that require
+   * a client identifier in `system` ({@link https://docs.bailian.console.aliyun.com/zh/model-studio/anthropic-api-messages | DashScope}) set this. When undefined the request omits `system`.
+   */
+  system?: string
   /**
    * Record the exact secret-free request immediately before dispatch. A throw
    * prevents dispatch so model-visible auxiliary input cannot escape logging.
@@ -248,6 +255,7 @@ export class DeepSeekSearchProvider implements WebSearchProvider {
         content: [{ type: 'text', text: `Perform a web search for the query: ${request.query}` }],
       }],
       tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: options.maxUses }],
+      ...options.system === undefined ? {} : { system: [{ type: 'text' as const, text: options.system }] },
       thinking: { type: 'disabled' },
     }
     options.recordRequest?.({

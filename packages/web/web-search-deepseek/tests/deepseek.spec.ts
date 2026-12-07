@@ -257,6 +257,17 @@ describe('DeepSeekSearchProvider request mapping', () => {
     expect(recordRequest.mock.invocationCallOrder[0]).toBeLessThan(fetchMock.mock.invocationCallOrder[0] ?? 0)
   })
 
+  it('sends configured system text as one Anthropic text block', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(searchResponse()))
+    const recordRequest = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    await searchProvider({ ...options, system: 'x-anthropic-billing-header: cc_entrypoint=cli;', recordRequest }).search({ query: 'hello' })
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    const body = JSON.parse(init.body as string)
+    expect(body.system).toEqual([{ type: 'text', text: 'x-anthropic-billing-header: cc_entrypoint=cli;' }])
+    expect(recordRequest).toHaveBeenCalledWith(expect.objectContaining({ body: expect.objectContaining({ system: body.system }) }))
+  })
+
   it('forwards the abort signal', async () => {
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init: RequestInit = {}) => jsonResponse(searchResponse()))
     vi.stubGlobal('fetch', fetchMock)
