@@ -69,72 +69,79 @@ export function WebSearchCard(props: WebSearchCardProps) {
   const searchAuto = search.auto && search.selected === AUTO_ID
   return (
     <SettingsForm labels={formLabels(t)} state={state} onSave={props.save} onDiscard={props.discard}>
-      {state.apiSwitchAvailable && (
-        <div className={styles.feature}>
-          <label className={styles.toggleRow}>
-            <span>{t('useSearchApi')}</span>
-            <Switch checked={searchApi} label={t('useSearchApi')} disabled={disabled || state.apiSwitchBlocked}
-              onChange={(checked) => { props.setSearchApi(checked) }} />
-          </label>
-          <p className={styles.hint}>
-            {t('useSearchApiHint')}
-            <a className={styles.link} href={t('searchGuideUrl')} target="_blank" rel="noopener noreferrer">{t('searchGuide')}</a>
-          </p>
-        </div>
-      )}
-      <SettingsSecretField
-        id="plugin-config-web-search-key"
-        label={t('apiKey')}
-        hint={t('apiKeyHint')}
-        // The credentials domain accepts a key even when the settings document
-        // itself is read-only; they are separate stores with separate refusals.
-        // Its own writability is what disables this control — a key sourced
-        // from the process environment cannot be written from here.
-        disabled={!state.apiKeyWritable}
-        text={state.apiKey.text}
-        configured={state.apiKeyConfigured}
-        stateLabel={state.apiKeyConfigured ? t('apiKeySet') : t('apiKeyUnset')}
-        onEdit={(text) => { props.edit('apiKey', text) }}
-      />
-      {!searchApi && state.presets.some(preset => preset.baseURL.length > 0 || preset.system.length > 0) && (
-        <div className={styles.feature}>
-          <span>{t('presetHint')}</span>
-          <div className={styles.presetRow}>
-            {state.presets.map(preset => (
-              <button key={preset.id} type="button" className={styles.preset}
-                aria-pressed={state.activePreset === preset.id} disabled={disabled}
-                onClick={() => { props.usePreset(preset.id) }}>
-                {t(preset.id === 'deepseek' ? 'presetDeepSeek' : 'presetGateway')}
-              </button>
-            ))}
+      <section className={styles.section} aria-labelledby="plugin-config-web-search-section">
+        <h4 id="plugin-config-web-search-section" className={styles.sectionTitle}>{t('searchSection')}</h4>
+        <ProviderSelect id="plugin-config-web-search-provider" labelledBy="plugin-config-web-search-section" t={t}
+          section={search} disabled={menuDisabled} field="searchProvider" onSelect={props.selectProvider}
+          providersFailed={state.providersFailed} onRetry={props.retryProviders}
+          description={searchAuto ? t('searchAutoHint') : describe(search)}
+          hint={search.kind === 'deepseek' || searchAuto
+            ? <a className={styles.link} href={t('searchGuideUrl')} target="_blank" rel="noopener noreferrer">{t('searchGuide')}</a>
+            : search.kind === 'plugin' ? t('pluginProviderHint') : undefined} />
+        {search.kind === 'deepseek' && (
+          <div className={styles.panel}>
+            <SettingsValueField id="plugin-config-web-search-count" label={t('count')} hint={t('countHint')} numeric
+              overriddenLabel={t('overridden')} resetLabel={t('reset')} invalidLabel={t('invalidCount')} disabled={disabled}
+              {...state.count}
+              onEdit={(text) => { props.edit('count', text) }} onReset={() => { props.resetField('count') }} />
+            {state.searchBilling !== undefined && (
+              <BillingField capability="search" t={t} billing={state.searchBilling} disabled={disabled}
+                onSelect={props.selectBilling} resolveText={props.resolveText} />
+            )}
           </div>
-        </div>
-      )}
-      <SettingsValueField
-        id="plugin-config-web-search-endpoint"
-        label={t(searchApi ? 'searchApiBaseUrl' : 'baseUrl')}
-        hint={t(searchApi ? 'searchApiBaseUrlHint' : 'baseUrlHint')}
-        overriddenLabel={t('overridden')}
-        resetLabel={t('reset')}
-        invalidLabel={t('invalidNumber')}
-        disabled={disabled}
-        {...state.baseURL}
-        onEdit={(text) => { props.edit('baseURL', text) }}
-        onReset={() => { props.resetField('baseURL') }}
-      />
-      <SettingsValueField
-        id={searchApi ? 'plugin-config-web-search-count' : 'plugin-config-web-search-max-uses'}
-        label={t(limitField)}
-        hint={t(searchApi ? 'countHint' : 'maxUsesHint')}
-        overriddenLabel={t('overridden')}
-        resetLabel={t('reset')}
-        invalidLabel={t(searchApi ? 'invalidCount' : 'invalidNumber')}
-        numeric
-        disabled={disabled}
-        {...state[limitField]}
-        onEdit={(text) => { props.edit(limitField, text) }}
-        onReset={() => { props.resetField(limitField) }}
-      />
+        )}
+        {search.kind === 'legacy' && state.legacyKey !== undefined && (
+          <div className={styles.panel}>
+            <SettingsSecretField id="plugin-config-web-search-key" label={t('credential')}
+              hint={t('legacyKeyHint', { ref: state.legacyKey.ref })}
+              // The credentials domain accepts a key even when the settings document
+              // itself is read-only; they are separate stores with separate refusals,
+              // so the settings document's writability does not disable this control.
+              // The key's own writability does (a key sourced from the process
+              // environment cannot be written from here), and so does a save in
+              // flight, which would discard an edit made before it settles.
+              disabled={!state.legacyKey.writable || state.saving} text={state.legacyKey.text}
+              configured={state.legacyKey.configured}
+              stateLabel={state.legacyKey.configured ? t('apiKeySet') : t('apiKeyUnsetApi')}
+              onEdit={(text) => { props.edit('legacyApiKey', text) }} />
+            {state.presets.some(preset => preset.baseURL.length > 0 || preset.system.length > 0) && (
+              <div className={styles.presetBlock}>
+                <span className={styles.hint}>{t('presetHint')}</span>
+                <div className={styles.presetRow}>
+                  {state.presets.map(preset => (
+                    <button key={preset.id} type="button" className={styles.preset}
+                      aria-pressed={state.activePreset === preset.id} disabled={disabled}
+                      onClick={() => { props.usePreset(preset.id) }}>
+                      {t(preset.id === 'deepseek' ? 'presetDeepSeek' : 'presetGateway')}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <SettingsValueField id="plugin-config-web-search-endpoint" label={t('baseUrl')} hint={t('baseUrlHint', { path: '/messages' })}
+              overriddenLabel={t('overridden')} resetLabel={t('reset')} invalidLabel={t('invalidNumber')} disabled={disabled}
+              {...state.messagesBaseURL}
+              onEdit={(text) => { props.edit('messagesBaseURL', text) }} onReset={() => { props.resetField('messagesBaseURL') }} />
+            <SettingsValueField id="plugin-config-web-search-max-uses" label={t('maxUses')} hint={t('maxUsesHint')} numeric
+              overriddenLabel={t('overridden')} resetLabel={t('reset')} invalidLabel={t('invalidMaxUses')} disabled={disabled}
+              {...state.maxUses}
+              onEdit={(text) => { props.edit('maxUses', text) }} onReset={() => { props.resetField('maxUses') }} />
+          </div>
+        )}
+      </section>
+      <section className={styles.section} aria-labelledby="plugin-config-web-fetch-section">
+        <h4 id="plugin-config-web-fetch-section" className={styles.sectionTitle}>{t('fetchSection')}</h4>
+        <ProviderSelect id="plugin-config-web-fetch-provider" labelledBy="plugin-config-web-fetch-section" t={t}
+          section={fetch} disabled={menuDisabled} field="fetchProvider" onSelect={props.selectProvider}
+          providersFailed={state.providersFailed} onRetry={props.retryProviders}
+          description={describe(fetch)} hint={fetch.kind === 'plugin' ? t('pluginProviderHint') : undefined} />
+        {state.fetchBilling !== undefined && (
+          <div className={styles.panel}>
+            <BillingField capability="fetch" t={t} billing={state.fetchBilling} disabled={disabled}
+              onSelect={props.selectBilling} resolveText={props.resolveText} />
+          </div>
+        )}
+      </section>
     </SettingsForm>
   )
 }

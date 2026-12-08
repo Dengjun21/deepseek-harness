@@ -58,6 +58,8 @@ function shipped(): WebSearchCardState {
     fetchBilling: undefined,
     messagesBaseURL: field(''),
     maxUses: field('5'),
+    presets: [],
+    activePreset: undefined,
     legacyKey: undefined,
   }
 }
@@ -81,6 +83,18 @@ function legacy(key: Partial<NonNullable<WebSearchCardState['legacyKey']>> = {})
   }
 }
 
+/** Legacy search with both endpoint presets offered, the gateway one active. */
+function legacyPresets(): WebSearchCardState {
+  return {
+    ...legacy(),
+    presets: [
+      { id: 'deepseek', baseURL: 'https://api.deepseek.com/anthropic/v1', apiKeyEnv: 'DEEPSEEK_API_KEY', system: '' },
+      { id: 'gateway', baseURL: 'https://gateway.test/anthropic/v1', apiKeyEnv: 'GATEWAY_KEY', system: 'client-id' },
+    ],
+    activePreset: 'gateway',
+  }
+}
+
 /** Search and Fetch providers that take no settings on this page. */
 function plugins(): WebSearchCardState {
   const base = shipped()
@@ -93,15 +107,10 @@ function plugins(): WebSearchCardState {
 }
 
 function cardActions() {
-  return { edit: vi.fn(), resetField: vi.fn(), setSearchApi: vi.fn(), usePreset: vi.fn(), save: vi.fn(), discard: vi.fn() }
-}
-
-const presetStates = {
-  presets: [
-    { id: 'deepseek', baseURL: 'https://api.deepseek.com/anthropic/v1', apiKeyEnv: 'DEEPSEEK_API_KEY', system: '' },
-    { id: 'gateway', baseURL: 'https://gateway.test/anthropic/v1', apiKeyEnv: 'GATEWAY_KEY', system: 'client-id' },
-  ],
-  activePreset: 'gateway',
+  return {
+    edit: vi.fn(), resetField: vi.fn(), selectProvider: vi.fn(), selectBilling: vi.fn(), retryProviders: vi.fn(),
+    usePreset: vi.fn(), save: vi.fn(), discard: vi.fn(),
+  }
 }
 
 function renderPage(state: WebSearchCardState = shipped(), view: 'page' | 'summary' = 'page') {
@@ -210,50 +219,43 @@ describe('WebSearchCard billing', () => {
 })
 
 describe('WebSearchCard', () => {
-  function renderWebSearch(state: Partial<WebSearchCardState> = {}) {
-    const store = createSnapshotStore<WebSearchCardState>({
-      ...settled,
-      ...presetStates,
-      apiSwitchAvailable: true,
-      apiSwitchBlocked: state.invalid === true || state.failed === true,
-      baseURL: state.useSearchApi === true ? endpoints.api : endpoints.messages, useSearchApi: false, maxUses: field('5'),
-      count: field('10'),
-      apiKey: field(''),
-      apiKeyConfigured: false,
-      apiKeyWritable: true,
-      ...state,
+  it('offers legacy search in both locales and renders its own settings', () => {
+    const { actions } = renderPage(legacy())
+    expect(searchMenu().textContent).toBe('DeepSeek server-side search')
+    expect(zh.providerLegacy).toBe('DeepSeek 服务端搜索')
+    expect(screen.queryByLabelText(en.count)).toBeNull()
+    fireEvent.change(screen.getByLabelText(en.credential), { target: { value: 'new-key' } })
+    fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'https://messages.test/v1' } })
+    fireEvent.change(screen.getByLabelText(en.maxUses), { target: { value: '8' } })
+    expect(actions.edit.mock.calls).toEqual([
+      ['legacyApiKey', 'new-key'], ['messagesBaseURL', 'https://messages.test/v1'], ['maxUses', '8'],
+    ])
+  })
+
+  it('resets the legacy endpoint and search limit under their own names', () => {
+    const { actions } = renderPage({
+      ...legacy(), messagesBaseURL: field('https://messages.test/v1', { overridden: true }), maxUses: field('8', { overridden: true }),
     })
     for (const button of screen.getAllByRole('button', { name: en.reset })) fireEvent.click(button)
     expect(actions.resetField.mock.calls).toEqual([['messagesBaseURL'], ['maxUses']])
   })
 
   it('renders its one-liner alone in the summary view', () => {
-    const store = createSnapshotStore<WebSearchCardState>({
-      ...settled, ...presetStates, baseURL: endpoints.messages, apiSwitchAvailable: true, apiSwitchBlocked: false, useSearchApi: false,
-      maxUses: field('5'), count: field('10'), apiKey: field(''), apiKeyConfigured: false, apiKeyWritable: true,
-    })
-    const props = { ...cardActions(), view: 'summary', t, useWebSearchCard: bindSnapshotSelector(store) } as WebSearchCardProps
-    render(<WebSearchCard {...props} />)
-
+    renderPage(shipped(), 'summary')
     expect(document.body.textContent).toBe(en.description)
     expect(screen.queryByLabelText(en.count)).toBeNull()
   })
 
-  it('offers endpoint presets that stage every Messages field in one action', () => {
-    const actions = renderWebSearch()
-    const gateway = screen.getByRole('button', { name: en.presetGateway })
-    expect(gateway).toHaveProperty('ariaPressed', 'true')
-    fireEvent.click(gateway)
-    expect(actions.usePreset).toHaveBeenCalledWith('gateway')
-    fireEvent.click(screen.getByRole('button', { name: en.presetDeepSeek }))
-    expect(actions.usePreset).toHaveBeenCalledWith('deepseek')
-  })
-
-  it('reports whether a key is configured without ever showing one', () => {
-    renderWebSearch({ apiKeyConfigured: true })
-
-    expect(screen.getByText(en.apiKeySet)).toBeTruthy()
-    expect(screen.getByLabelText(en.apiKey)).toHaveProperty('type', 'password')
+  it('titles the page and its two sections by the provider each one picks', () => {
+    renderPage()
+    expect(en.title).toBe('Web search and fetch')
+    expect(zh.title).toBe('网页搜索与获取')
+    expect([en.searchSection, en.fetchSection]).toEqual(['Web search provider', 'Web fetch provider'])
+    expect([zh.searchSection, zh.fetchSection]).toEqual(['网页搜索提供方', '网页获取提供方'])
+    expect(screen.getByRole('heading', { name: en.searchSection })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: en.fetchSection })).toBeTruthy()
+    expect(screen.getByRole('region', { name: en.searchSection })).toBeTruthy()
+    expect(screen.getByRole('region', { name: en.fetchSection })).toBeTruthy()
   })
 
   it('names each provider menu by its section title and the selected provider, with no label of its own', () => {
@@ -494,5 +496,22 @@ describe('WebSearchCard', () => {
     expect(screen.getByText(en.invalidCount)).toBeTruthy()
     expect(screen.getByLabelText(en.count).getAttribute('aria-invalid')).toBe('true')
     expect(screen.getByRole('button', { name: en.save })).toHaveProperty('disabled', true)
+  })
+})
+
+describe('WebSearchCard endpoint presets', () => {
+  it('offers endpoint presets that stage every Messages field in one action', () => {
+    const { actions } = renderPage(legacyPresets())
+    const gateway = screen.getByRole('button', { name: en.presetGateway })
+    expect(gateway.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(gateway)
+    expect(actions.usePreset).toHaveBeenCalledWith('gateway')
+    fireEvent.click(screen.getByRole('button', { name: en.presetDeepSeek }))
+    expect(actions.usePreset).toHaveBeenCalledWith('deepseek')
+  })
+
+  it('hides the presets when no endpoint preset is configured', () => {
+    renderPage(legacy())
+    expect(screen.queryByRole('button', { name: en.presetGateway })).toBeNull()
   })
 })
